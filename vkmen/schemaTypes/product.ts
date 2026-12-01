@@ -183,6 +183,12 @@ export default defineType({
       type: 'string',
       hidden: true, // Esto oculta el campo para que no moleste en la edición
     }),
+    defineField({
+      name: 'offerOrderRank',
+      title: 'Offer Order Rank',
+      type: 'string',
+      hidden: true, // Orden exclusivo para la sección de Ofertas (Drag & Drop)
+    }),
     /* ---------------------------------------- */
     defineField({
       name: 'variants',

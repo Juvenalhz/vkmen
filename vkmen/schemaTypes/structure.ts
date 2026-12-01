@@ -1,7 +1,8 @@
 // structure.ts
 import { StructureResolver } from 'sanity/structure';
+import { offerOrderableDocumentListDeskItem } from './offerOrderableList';
 
-export const structure: StructureResolver = (S) =>
+export const structure: StructureResolver = (S, context) =>
   S.list()
     .title('Panel de Control VKMEN')
     .items([
@@ -23,23 +24,25 @@ export const structure: StructureResolver = (S) =>
         .title('Todos los Productos')
         .icon(() => '📦'),
 
-      S.listItem()
-        .title('Productos con Precio Evento')
-        .icon(() => '🏷️')
-        .child(
-          S.documentList()
-            .title('Productos con Precio Evento Preparado')
-            .filter('_type == "product" && hasEventPrice == true')
-        ),
+      offerOrderableDocumentListDeskItem({
+        type: 'product',
+        id: 'gestion-orderable-event-price',
+        title: 'Productos con Precio Evento (Ordenable)',
+        icon: () => '🏷️',
+        filter: 'hasEventPrice == true',
+        S,
+        context,
+      }),
 
-      S.listItem()
-        .title('Productos en Oferta Inmediata')
-        .icon(() => '🔥')
-        .child(
-          S.documentList()
-            .title('Productos en Oferta Inmediata Activa')
-            .filter('_type == "product" && isOnSale == true')
-        ),
+      offerOrderableDocumentListDeskItem({
+        type: 'product',
+        id: 'gestion-orderable-on-sale',
+        title: 'Productos en Oferta Inmediata (Ordenable)',
+        icon: () => '🔥',
+        filter: 'isOnSale == true',
+        S,
+        context,
+      }),
 
       S.divider(), // Otra línea divisoria
 

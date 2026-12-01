@@ -67,6 +67,8 @@ export interface Product {
   name: string;
   category: string; 
   price: number;
+  orderRank?: string;
+  offerOrderRank?: string;
   isOnSale?: boolean;
   offerPrice?: number;
   hasEventPrice?: boolean;

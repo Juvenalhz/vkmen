@@ -14,6 +14,8 @@ const dataQuery = `{
     name,
     category,
     price,
+    orderRank,
+    offerOrderRank,
     isOnSale,
     offerPrice,
     hasEventPrice,
@@ -189,6 +191,23 @@ const products: Product[] = (rawProducts || [])
     };
   })
   .filter((product: Product) => product.variants && product.variants.length > 0);
+
+// Mapa de orden específico para la sección de Ofertas (usa offerOrderRank con respaldo a orderRank)
+const offerSortedProducts = [...products]
+  .map((p, idx) => ({ sku: p.sku, rank: p.offerOrderRank || p.orderRank || '', idx }))
+  .sort((a, b) => {
+    if (a.rank && b.rank && a.rank !== b.rank) {
+      return a.rank < b.rank ? -1 : 1;
+    }
+    if (a.rank && !b.rank) return -1;
+    if (!a.rank && b.rank) return 1;
+    return a.idx - b.idx;
+  });
+
+const offerOrderMap = new Map<string, number>();
+offerSortedProducts.forEach((item, sortedIdx) => {
+  offerOrderMap.set(item.sku, sortedIdx);
+});
 
 
 
@@ -488,9 +507,14 @@ const categories = [
         })
       });
 
+      const offerOrderIndex = offerOrderMap.get(product.sku) ?? pIndex;
+
       return (
         <div 
-          data-product-card={product.category} 
+          data-product-card={product.category}
+          data-product-sku={product.sku}
+          data-catalog-order={pIndex}
+          data-offer-order={offerOrderIndex}
           data-is-on-sale={isEffectiveOffer ? "true" : "false"}
           data-product-search={searchKeywords}
           class="group bg-white flex flex-col justify-between"
@@ -581,7 +605,7 @@ const categories = [
       );
     })}
 
-    <!-- Mensaje Elegante cuando no hay resultados de búsqueda -->
+    <!-- Mensaje Elegante cuando no hay productos o resultados de búsqueda -->
     <div id="no-products-found" class="hidden col-span-full py-20 text-center flex-col items-center justify-center space-y-4 bg-neutral-50/60 rounded-2xl border border-dashed border-neutral-200">
       <div class="w-12 h-12 rounded-full bg-neutral-100 flex items-center justify-center text-neutral-400 mx-auto shadow-xs">
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
@@ -589,11 +613,12 @@ const categories = [
         </svg>
       </div>
       <div class="space-y-1">
-        <h3 class="text-xs font-bold uppercase tracking-widest text-neutral-900">Sin resultados de búsqueda</h3>
-        <p class="text-xs text-neutral-400 max-w-sm mx-auto">No encontramos ninguna prenda que coincida con "<span id="search-query-highlight" class="font-bold text-neutral-700"></span>".</p>
+        <h3 id="no-products-title" class="text-xs font-bold uppercase tracking-widest text-neutral-900">No hay productos disponibles</h3>
+        <p id="no-products-search-msg" class="hidden text-xs text-neutral-400 max-w-sm mx-auto">No encontramos ninguna prenda que coincida con "<span id="search-query-highlight" class="font-bold text-neutral-700"></span>".</p>
+        <p id="no-products-category-msg" class="text-xs text-neutral-400 max-w-sm mx-auto">Actualmente no hay productos disponibles en esta categoría.</p>
       </div>
       <button id="reset-search-btn" class="text-[10px] font-bold uppercase tracking-widest bg-neutral-900 text-white px-6 py-2.5 hover:bg-neutral-800 transition-all cursor-pointer shadow-sm">
-        Limpiar Búsqueda
+        Ver Todo el Catálogo
       </button>
     </div>
 
@@ -893,6 +918,9 @@ const categories = [
   const clearSearchBtn = document.getElementById('clear-catalog-search-btn');
   const visibleCountEl = document.getElementById('catalog-visible-count');
   const noProductsFoundEl = document.getElementById('no-products-found');
+  const noProductsTitle = document.getElementById('no-products-title');
+  const noProductsSearchMsg = document.getElementById('no-products-search-msg');
+  const noProductsCategoryMsg = document.getElementById('no-products-category-msg');
   const searchQueryHighlight = document.getElementById('search-query-highlight');
   const resetSearchBtn = document.getElementById('reset-search-btn');
 
@@ -926,6 +954,10 @@ const categories = [
       const productCategory = card.getAttribute('data-product-card');
       const isOnSale = card.getAttribute('data-is-on-sale') === 'true';
       const searchData = card.getAttribute('data-product-search') || '';
+      const catalogOrder = card.getAttribute('data-catalog-order') || '0';
+      const offerOrder = card.getAttribute('data-offer-order') || catalogOrder;
+
+      (card as HTMLElement).style.order = isOffersOnlyActive ? offerOrder : catalogOrder;
 
       const matchesCategory = (activeCategory === 'all' || productCategory === activeCategory);
       const matchesOffers = (!isOffersOnlyActive || isOnSale);
@@ -943,12 +975,15 @@ const categories = [
       visibleCountEl.textContent = visibleCount.toString();
     }
 
-    // Comportamiento de la Cuenta Regresiva de Ofertas Próximas (convive con Ofertas Inmediatas cuando el evento aún no está activo)
+    // Comportamiento de la Cuenta Regresiva de Ofertas Próximas (solo cuando hay un evento anunciado o forzado en la vista general de Ofertas)
     const forceShow = upcomingView?.getAttribute('data-force-show') === 'true';
     const isEventActive = upcomingView?.getAttribute('data-event-active') === 'true';
     const isUpcomingAnnounced = upcomingView?.getAttribute('data-upcoming-announced') === 'true';
-    const hasGlobalOffers = upcomingView?.getAttribute('data-has-offers') === 'true';
-    const shouldShowUpcoming = isOffersOnlyActive && normalizedQuery.length === 0 && (forceShow || (!isEventActive && isUpcomingAnnounced) || !hasGlobalOffers || visibleCount === 0);
+    const shouldShowUpcoming =
+      isOffersOnlyActive &&
+      activeCategory === 'all' &&
+      normalizedQuery.length === 0 &&
+      (forceShow || (!isEventActive && isUpcomingAnnounced));
 
     if (upcomingView) {
       if (shouldShowUpcoming) {
@@ -1005,8 +1040,27 @@ const categories = [
       if (visibleCount === 0 && !shouldShowUpcoming) {
         noProductsFoundEl.classList.remove('hidden');
         noProductsFoundEl.classList.add('flex');
-        if (searchQueryHighlight) {
-          searchQueryHighlight.textContent = searchQuery;
+
+        if (normalizedQuery.length > 0) {
+          if (noProductsTitle) noProductsTitle.textContent = 'Sin resultados de búsqueda';
+          noProductsSearchMsg?.classList.remove('hidden');
+          noProductsCategoryMsg?.classList.add('hidden');
+          if (searchQueryHighlight) searchQueryHighlight.textContent = searchQuery;
+          if (resetSearchBtn) resetSearchBtn.textContent = 'Limpiar Búsqueda';
+        } else {
+          if (noProductsTitle) noProductsTitle.textContent = 'No hay productos disponibles';
+          noProductsSearchMsg?.classList.add('hidden');
+          noProductsCategoryMsg?.classList.remove('hidden');
+          if (noProductsCategoryMsg) {
+            if (isOffersOnlyActive && activeCategory !== 'all') {
+              noProductsCategoryMsg.textContent = 'Actualmente no hay productos en oferta en esta categoría.';
+            } else if (isOffersOnlyActive) {
+              noProductsCategoryMsg.textContent = 'Actualmente no hay productos en oferta disponibles.';
+            } else {
+              noProductsCategoryMsg.textContent = 'Actualmente no hay productos disponibles en esta categoría.';
+            }
+          }
+          if (resetSearchBtn) resetSearchBtn.textContent = 'Ver Todo el Catálogo';
         }
       } else {
         noProductsFoundEl.classList.remove('flex');
@@ -1079,6 +1133,7 @@ const categories = [
 
   upcomingTeaserBanner?.addEventListener('click', () => {
     isOffersOnlyActive = true;
+    activeCategory = 'all';
     updateFilteringUI();
     const upcomingEl = document.getElementById('upcoming-offers-view');
     if (upcomingEl) {
@@ -1138,6 +1193,73 @@ const categories = [
   initCountdown();
 
   updateFilteringUI();
+
+  // --- 2.2 SINCRONIZACIÓN EN TIEMPO REAL DEL ORDEN (CATÁLOGO Y OFERTAS) DESDE SANITY ---
+  const syncLiveProductOrder = async () => {
+    try {
+      const query = encodeURIComponent('*[_type == "product" && defined(sku)]{sku, orderRank, offerOrderRank}');
+      const res = await fetch(`https://jxemj9hs.api.sanity.io/v2026-05-21/data/query/production?query=${query}`);
+      if (!res.ok) return;
+      const json = await res.json();
+      const liveDocs: Array<{ sku: string; orderRank?: string; offerOrderRank?: string }> = json?.result;
+      if (!Array.isArray(liveDocs) || liveDocs.length === 0) return;
+
+      const rankBySku = new Map<string, { orderRank: string; offerRank: string }>();
+      liveDocs.forEach((doc) => {
+        if (doc.sku) {
+          const oRank = doc.orderRank || '';
+          const offRank = doc.offerOrderRank || oRank;
+          rankBySku.set(doc.sku, { orderRank: oRank, offerRank: offRank });
+        }
+      });
+
+      const cardsArray = Array.from(productCards) as HTMLElement[];
+
+      // Calcular orden actualizado para el Catálogo General
+      const catalogSorted = cardsArray
+        .map((card, idx) => {
+          const sku = card.getAttribute('data-product-sku') || '';
+          const rank = rankBySku.get(sku)?.orderRank || '';
+          const fallbackIdx = parseInt(card.getAttribute('data-catalog-order') || String(idx), 10);
+          return { card, rank, fallbackIdx };
+        })
+        .sort((a, b) => {
+          if (a.rank && b.rank && a.rank !== b.rank) return a.rank < b.rank ? -1 : 1;
+          if (a.rank && !b.rank) return -1;
+          if (!a.rank && b.rank) return 1;
+          return a.fallbackIdx - b.fallbackIdx;
+        });
+
+      catalogSorted.forEach((item, sortedIdx) => {
+        item.card.setAttribute('data-catalog-order', String(sortedIdx));
+      });
+
+      // Calcular orden actualizado exclusivo para la vista de Ofertas
+      const offerSorted = cardsArray
+        .map((card, idx) => {
+          const sku = card.getAttribute('data-product-sku') || '';
+          const rank = rankBySku.get(sku)?.offerRank || '';
+          const fallbackIdx = parseInt(card.getAttribute('data-catalog-order') || String(idx), 10);
+          return { card, rank, fallbackIdx };
+        })
+        .sort((a, b) => {
+          if (a.rank && b.rank && a.rank !== b.rank) return a.rank < b.rank ? -1 : 1;
+          if (a.rank && !b.rank) return -1;
+          if (!a.rank && b.rank) return 1;
+          return a.fallbackIdx - b.fallbackIdx;
+        });
+
+      offerSorted.forEach((item, sortedIdx) => {
+        item.card.setAttribute('data-offer-order', String(sortedIdx));
+      });
+
+      updateFilteringUI();
+    } catch {
+      // Si falla la petición en segundo plano, se conserva el orden compilado
+    }
+  };
+
+  syncLiveProductOrder();
 
   // --- 3. CAMBIO DE COLOR EN LA GRILLA CON AMBIENT BLUR ---
   const colorButtons = document.querySelectorAll('[data-color-select]');
